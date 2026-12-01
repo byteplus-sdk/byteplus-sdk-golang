@@ -35,3 +35,53 @@ _testmain.go
 *.local.yml
 /venv
 .idea
+
+# OS
+Thumbs.db
+
+# IDE
+.project
+.classpath
+.sts4-cache/
+.history/
+.settings
+
+# Temporary files & Caches
+.tmp/
+.cache/
+*.cache
+.php_cs.cache
+.swp
+
+# Local environment variables
+.env
+.env.*
+!.env.example
+!.env.template
+
+# Log files
+logs/
+nohup.out
+npm-debug.log*
+yarn-debug.log*
+pytestdebug.log
+
+# Package Files
+*.jar
+*.war
+*.tar.gz
+*.tar
+*.bz2
+*.xz
+*.tgz
+
+# Unit test / coverage reports
+htmlcov/
+.tox/
+.coverage
+.coverage.*
+nosetests.xml
+coverage.xml
+*.cover
+.hypothesis/
+.python-version
