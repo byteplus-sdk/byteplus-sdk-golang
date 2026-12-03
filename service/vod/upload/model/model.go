@@ -1,5 +1,7 @@
 package model
 
+import "net/http"
+
 type UploadPartCommonResponse struct {
 	Version string          `json:"Version"`
 	Success int             `json:"success,omitempty"`
@@ -53,4 +55,15 @@ type UploadPartCommon struct {
 	Oid               string
 	Auth              string
 	ObjectContentType string
+	Client            *http.Client
+	FileSize          int64
+}
+
+type VpcUploadPartsInfo struct {
+	Parts []*VpcUploadPartInfo `json:"Parts"`
+}
+
+type VpcUploadPartInfo struct {
+	PartNumber int    `json:"PartNumber"`
+	ETag       string `json:"ETag"`
 }

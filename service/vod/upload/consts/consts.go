@@ -14,3 +14,5 @@ const (
 	CategorySubtitle   = "subtitle"
 	CategoryFont       = "font"
 )
+
+const NetworkModeVpcTos = "vpc-inner"

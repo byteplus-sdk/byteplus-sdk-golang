@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/crc32"
+	"hash/crc64"
 	"io"
 	"io/ioutil"
 	"net/http"
@@ -292,16 +293,17 @@ func (p *Vod) UploadObjectWithCallbackV2(uploadReq *request.VodUploadObjectReque
 	}
 
 	req := &VodUploadMediaInnerFuncRequest{
-		FilePath:         uploadReq.FilePath,
-		Rd:               file,
-		Size:             stat.Size(),
-		SpaceName:        uploadReq.SpaceName,
-		FileType:         "object",
-		CallbackArgs:     uploadReq.CallbackArgs,
-		Funcs:            uploadReq.Functions,
-		FileName:         uploadReq.FileName,
-		FileExtension:    uploadReq.FileExtension,
-		UploadHostPrefer: uploadReq.UploadHostPrefer,
+		FilePath:          uploadReq.FilePath,
+		Rd:                file,
+		Size:              stat.Size(),
+		SpaceName:         uploadReq.SpaceName,
+		FileType:          "object",
+		CallbackArgs:      uploadReq.CallbackArgs,
+		Funcs:             uploadReq.Functions,
+		FileName:          uploadReq.FileName,
+		FileExtension:     uploadReq.FileExtension,
+		UploadHostPrefer:  uploadReq.UploadHostPrefer,
+		ClientNetWorkMode: uploadReq.GetClientNetWorkMode(),
 	}
 	return p.UploadMediaInnerV2(req)
 }
@@ -353,6 +355,7 @@ func (p *Vod) UploadMediaWithCallback(mediaRequset *request.VodUploadMediaReques
 		StorageClass:         mediaRequset.GetStorageClass(),
 		UploadHostPrefer:     mediaRequset.GetUploadHostPrefer(),
 		SupportParseManifest: mediaRequset.GetSupportParseManifest(),
+		ClientNetWorkMode:    mediaRequset.GetClientNetWorkMode(),
 	}
 	return p.UploadMediaInnerV2(req)
 }
@@ -369,16 +372,17 @@ func (p *Vod) UploadMaterialWithCallback(materialRequest *request.VodUploadMater
 	}
 
 	req := &VodUploadMediaInnerFuncRequest{
-		FilePath:         materialRequest.FilePath,
-		Rd:               file,
-		Size:             stat.Size(),
-		SpaceName:        materialRequest.SpaceName,
-		FileType:         materialRequest.FileType,
-		CallbackArgs:     materialRequest.CallbackArgs,
-		Funcs:            materialRequest.Functions,
-		FileName:         materialRequest.FileName,
-		FileExtension:    materialRequest.FileExtension,
-		UploadHostPrefer: materialRequest.UploadHostPrefer,
+		FilePath:          materialRequest.FilePath,
+		Rd:                file,
+		Size:              stat.Size(),
+		SpaceName:         materialRequest.SpaceName,
+		FileType:          materialRequest.FileType,
+		CallbackArgs:      materialRequest.CallbackArgs,
+		Funcs:             materialRequest.Functions,
+		FileName:          materialRequest.FileName,
+		FileExtension:     materialRequest.FileExtension,
+		UploadHostPrefer:  materialRequest.UploadHostPrefer,
+		ClientNetWorkMode: materialRequest.GetClientNetWorkMode(),
 	}
 	return p.UploadMediaInnerV2(req)
 }
@@ -455,7 +459,20 @@ func (p *Vod) uploadM3U8Segments(uploadMediaInnerRequest *VodUploadMediaInnerFun
 		segmentFileName := pathPrefix + segment.FileName
 		fileExt := filepath.Ext(segmentFileName)
 		if err := retry.Do(func() error {
-			r, c, e = p.UploadObjectWithCallback(segment.FilePath, uploadMediaInnerRequest.SpaceName, uploadMediaInnerRequest.CallbackArgs, segmentFileName, fileExt, uploadMediaInnerRequest.Funcs)
+			if uploadMediaInnerRequest.ClientNetWorkMode == consts.NetworkModeVpcTos {
+				r, c, e = p.UploadObjectWithCallbackV2(&request.VodUploadObjectRequest{
+					FilePath:          segment.FilePath,
+					SpaceName:         uploadMediaInnerRequest.SpaceName,
+					CallbackArgs:      uploadMediaInnerRequest.CallbackArgs,
+					Functions:         uploadMediaInnerRequest.Funcs,
+					FileName:          segmentFileName,
+					FileExtension:     fileExt,
+					UploadHostPrefer:  uploadMediaInnerRequest.UploadHostPrefer,
+					ClientNetWorkMode: uploadMediaInnerRequest.ClientNetWorkMode,
+				})
+			} else {
+				r, c, e = p.UploadObjectWithCallback(segment.FilePath, uploadMediaInnerRequest.SpaceName, uploadMediaInnerRequest.CallbackArgs, segmentFileName, fileExt, uploadMediaInnerRequest.Funcs)
+			}
 			return e
 		}, retry.Attempts(3), retry.LastErrorOnly(true), retry.Delay(100*time.Millisecond), retry.MaxDelay(1*time.Second)); err != nil {
 			return r, c, err
@@ -522,14 +539,16 @@ func (p *Vod) UploadMediaInnerV2(uploadMediaInnerRequest *VodUploadMediaInnerFun
 	}
 
 	req := &VodUploadFuncRequest{
-		Rd:               uploadMediaInnerRequest.Rd,
-		Size:             uploadMediaInnerRequest.Size,
-		SpaceName:        uploadMediaInnerRequest.SpaceName,
-		FileType:         uploadMediaInnerRequest.FileType,
-		FileName:         uploadMediaInnerRequest.FileName,
-		FileExtension:    uploadMediaInnerRequest.FileExtension,
-		StorageClass:     uploadMediaInnerRequest.StorageClass,
-		UploadHostPrefer: uploadMediaInnerRequest.UploadHostPrefer,
+		FilePath:          uploadMediaInnerRequest.FilePath,
+		Rd:                uploadMediaInnerRequest.Rd,
+		Size:              uploadMediaInnerRequest.Size,
+		SpaceName:         uploadMediaInnerRequest.SpaceName,
+		FileType:          uploadMediaInnerRequest.FileType,
+		FileName:          uploadMediaInnerRequest.FileName,
+		FileExtension:     uploadMediaInnerRequest.FileExtension,
+		StorageClass:      uploadMediaInnerRequest.StorageClass,
+		UploadHostPrefer:  uploadMediaInnerRequest.UploadHostPrefer,
+		ClientNetWorkMode: uploadMediaInnerRequest.ClientNetWorkMode,
 	}
 
 	logId, sessionKey, err, code := p.Upload(req)
@@ -603,6 +622,10 @@ func (p *Vod) Upload(vodUploadFuncRequest *VodUploadFuncRequest) (string, string
 		StorageClass:     vodUploadFuncRequest.StorageClass,
 		UploadHostPrefer: vodUploadFuncRequest.UploadHostPrefer,
 	}
+	if vodUploadFuncRequest.ClientNetWorkMode == consts.NetworkModeVpcTos {
+		applyRequest.FileSize = float64(vodUploadFuncRequest.Size)
+		applyRequest.ClientNetWorkMode = vodUploadFuncRequest.ClientNetWorkMode
+	}
 
 	resp, code, err := p.ApplyUploadInfo(applyRequest)
 	logId := resp.GetResponseMetadata().GetRequestId()
@@ -612,6 +635,18 @@ func (p *Vod) Upload(vodUploadFuncRequest *VodUploadFuncRequest) (string, string
 
 	if resp.ResponseMetadata.Error != nil && resp.ResponseMetadata.Error.Code != "0" {
 		return logId, "", fmt.Errorf("%+v", resp.ResponseMetadata.Error), code
+	}
+
+	// vpc upload
+	if vpcUploadAddress := resp.GetResult().GetData().GetVpcTosUploadAddress(); vpcUploadAddress != nil {
+		err := p.vpcUpload(vpcUploadAddress, vodUploadFuncRequest)
+		if err != nil {
+			return logId, "", err, http.StatusBadRequest
+		}
+		uploadAddress := resp.GetResult().GetData().GetUploadAddress()
+		oid := uploadAddress.StoreInfos[0].GetStoreUri()
+		sessionKey := uploadAddress.GetSessionKey()
+		return oid, sessionKey, nil, http.StatusOK
 	}
 
 	uploadAddress := resp.GetResult().GetData().GetUploadAddress()
@@ -871,4 +906,209 @@ func (p *Vod) genMergeBody(checkSum []string) (string, error) {
 		s[partNumber] = fmt.Sprintf("%d:%s", partNumber, crc)
 	}
 	return strings.Join(s, ","), nil
+}
+
+func crc64ecma(f io.Reader) (string, error) {
+	crc64Hash := crc64.New(crc64.MakeTable(crc64.ECMA))
+	if _, err := io.Copy(crc64Hash, f); err != nil {
+		return "", errors.New("crc64")
+	}
+	return fmt.Sprintf("%v", crc64Hash.Sum64()), nil
+}
+
+func (p *Vod) vpcUpload(vpcUploadAddress *business.VpcTosUploadAddress, vodUploadFuncRequest *VodUploadFuncRequest) error {
+	if vpcUploadAddress == nil {
+		return errors.New("nil VpcUploadAddress")
+	}
+
+	if vpcUploadAddress.GetQuickCompleteMode() == "enable" {
+		return nil
+	}
+	param := model.UploadPartCommon{
+		Client:   &http.Client{Timeout: 900 * time.Second},
+		FileSize: vodUploadFuncRequest.Size,
+	}
+
+	if vpcUploadAddress.GetUploadMode() == "direct" {
+		return p.vpcPut(vpcUploadAddress, vodUploadFuncRequest.FilePath, param)
+	} else if vpcUploadAddress.GetUploadMode() == "part" {
+		return p.vpcPartUpload(vpcUploadAddress.GetPartUploadInfo(), vodUploadFuncRequest.FilePath, param)
+	}
+
+	return nil
+}
+
+func (p *Vod) vpcPartUpload(partUploadInfo *business.PartUploadInfo, filePath string, param model.UploadPartCommon) error {
+	if partUploadInfo == nil {
+		return errors.New("empty partInfo")
+	}
+	size := param.FileSize
+	chunkSize := partUploadInfo.GetPartSize()
+	totalNum := size / chunkSize
+	lastPartSize := size % chunkSize
+
+	if (int64(len(partUploadInfo.GetPartPutUrls())) != totalNum+1 && lastPartSize > 0) ||
+		(int64(len(partUploadInfo.GetPartPutUrls())) != totalNum && lastPartSize == 0) {
+		return errors.New("mismatch part upload")
+	}
+	f, err := os.Open(filePath)
+	if err != nil {
+		return errors.New("file open")
+	}
+	defer f.Close()
+
+	offset := int64(0)
+	partsInfo := &model.VpcUploadPartsInfo{
+		Parts: make([]*model.VpcUploadPartInfo, 0),
+	}
+	for i := 0; i < len(partUploadInfo.GetPartPutUrls())-1; i++ {
+		partUrl := partUploadInfo.GetPartPutUrls()[i]
+		etag, err := p.vpcPartPut(f, partUrl, offset, chunkSize, param)
+		if err != nil {
+			return err
+		}
+		partsInfo.Parts = append(partsInfo.Parts, &model.VpcUploadPartInfo{
+			PartNumber: i + 1,
+			ETag:       etag,
+		})
+		offset += chunkSize
+	}
+
+	lastChunkSize := size - offset
+	lastPartIndex := len(partUploadInfo.GetPartPutUrls()) - 1
+	etag, err := p.vpcPartPut(f, partUploadInfo.GetPartPutUrls()[lastPartIndex], offset, lastChunkSize, param)
+	if err != nil {
+		return err
+	}
+	partsInfo.Parts = append(partsInfo.Parts, &model.VpcUploadPartInfo{
+		PartNumber: lastPartIndex + 1,
+		ETag:       etag,
+	})
+
+	return p.vpcPost(partUploadInfo, partsInfo, param)
+}
+
+func (p *Vod) vpcPartPut(f *os.File, putUrl string, offset, size int64, param model.UploadPartCommon) (string, error) {
+	client := param.Client
+	sectionReader := io.NewSectionReader(f, offset, size)
+	hashCrc64, err := crc64ecma(sectionReader)
+	if err != nil {
+		return "", errors.New("crc64")
+	}
+	_, err = sectionReader.Seek(0, 0)
+	if err != nil {
+		return "", errors.New("reader seek")
+	}
+
+	_, err = url.Parse(putUrl)
+	if err != nil {
+		return "", errors.New("putUrl is invalid")
+	}
+
+	req, err := http.NewRequest("PUT", putUrl, sectionReader)
+	if err != nil {
+		return "", err
+	}
+
+	rsp, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer rsp.Body.Close()
+
+	if rsp.StatusCode != http.StatusOK {
+		logId := rsp.Header.Get("x-tos-request-id")
+		return "", errors.New("put error:" + logId)
+	}
+
+	resCrc64 := rsp.Header.Get("x-tos-hash-crc64ecma")
+	if resCrc64 != hashCrc64 {
+		return "", errors.New("integrity check failed")
+	}
+	etag := rsp.Header.Get("ETag")
+
+	return etag, nil
+}
+
+func (p *Vod) vpcPut(vpcUploadAddress *business.VpcTosUploadAddress, filePath string, param model.UploadPartCommon) error {
+	client := param.Client
+	putUrl := vpcUploadAddress.GetPutUrl()
+	_, err := url.Parse(putUrl)
+	if err != nil {
+		return errors.New("putUrl parse failed")
+	}
+	f, err := os.Open(filePath)
+	if err != nil {
+		return errors.New("file open")
+	}
+	defer f.Close()
+	hashCrc64, err := crc64ecma(f)
+	if err != nil {
+		return errors.New("crc64")
+	}
+	_, err = f.Seek(0, 0)
+	if err != nil {
+		return errors.New("file seek")
+	}
+
+	req, err := http.NewRequest("PUT", putUrl, f)
+	if err != nil {
+		return err
+	}
+	for key, value := range vpcUploadAddress.GetPutUrlHeaders() {
+		req.Header.Set(key, value)
+	}
+
+	rsp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer rsp.Body.Close()
+
+	if rsp.StatusCode != http.StatusOK {
+		logId := rsp.Header.Get("x-tos-request-id")
+		return errors.New("put error:" + logId)
+	}
+
+	resCrc64 := rsp.Header.Get("x-tos-hash-crc64ecma")
+	if resCrc64 != hashCrc64 {
+		return errors.New("integrity check failed")
+	}
+
+	return nil
+}
+
+func (p *Vod) vpcPost(partUploadInfo *business.PartUploadInfo, partsInfo *model.VpcUploadPartsInfo, param model.UploadPartCommon) error {
+	client := param.Client
+	postUrl := partUploadInfo.GetCompletePartUrl()
+	_, err := url.Parse(postUrl)
+	if err != nil {
+		return errors.New("postUrl is invalid")
+	}
+
+	bodyBytes, err := json.Marshal(partsInfo)
+	if err != nil {
+		return err
+	}
+
+	req, err := http.NewRequest("POST", postUrl, bytes.NewReader(bodyBytes))
+	if err != nil {
+		return err
+	}
+	for key, value := range partUploadInfo.GetCompleteUrlHeaders() {
+		req.Header.Set(key, value)
+	}
+
+	rsp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer rsp.Body.Close()
+
+	if rsp.StatusCode != http.StatusOK {
+		logId := rsp.Header.Get("x-tos-request-id")
+		return errors.New("post error:" + logId)
+	}
+
+	return nil
 }
